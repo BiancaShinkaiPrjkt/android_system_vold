@@ -55,6 +55,7 @@ EmulatedVolume::EmulatedVolume(const std::string& rawPath, int userId)
     mFuseMounted = false;
     mUseSdcardFs = IsSdcardfsUsed();
     mAppDataIsolationEnabled = base::GetBoolProperty(kVoldAppDataIsolationEnabled, false);
+    mProplessAppDataIsolationActive = false;
 }
 
 EmulatedVolume::EmulatedVolume(const std::string& rawPath, dev_t device, const std::string& fsUuid,
@@ -66,6 +67,7 @@ EmulatedVolume::EmulatedVolume(const std::string& rawPath, dev_t device, const s
     mFuseMounted = false;
     mUseSdcardFs = IsSdcardfsUsed();
     mAppDataIsolationEnabled = base::GetBoolProperty(kVoldAppDataIsolationEnabled, false);
+    mProplessAppDataIsolationActive = false;
 }
 
 EmulatedVolume::~EmulatedVolume() {}
@@ -298,11 +300,12 @@ status_t EmulatedVolume::unmountFuseBindMounts() {
 
     // When app data isolation is enabled, kill all apps that obb/ is mounted, otherwise we should
     // umount the whole Android/ dir.
-    if (mAppDataIsolationEnabled) {
+    if (mAppDataIsolationEnabled || mProplessAppDataIsolationActive) {
         std::string appObbDir(StringPrintf("%s/%d/Android/obb", getPath().c_str(), userId));
         // Here we assume obb/data dirs is mounted as tmpfs, then it must be caused by
         // app data isolation.
         KillProcessesWithTmpfsMountPrefix(appObbDir);
+        mProplessAppDataIsolationActive = false;
     }
 
     // Always unmount data and obb dirs as they are mounted to lowerfs for speeding up access.

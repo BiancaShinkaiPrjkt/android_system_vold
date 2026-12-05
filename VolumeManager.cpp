@@ -31,6 +31,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
 #include <array>
 
 #include <linux/kdev_t.h>
@@ -799,7 +800,7 @@ static bool remountStorageDirs(int nsFd, const char* android_data_dir, const cha
 
     for (int i = 0; i < size; i++) {
         // Create package dir and bind mount it to the actual one.
-        if (TEMP_FAILURE_RETRY(mkdir(targets[i], 0700)) == -1) {
+        if (TEMP_FAILURE_RETRY(mkdir(targets[i], 0700)) == -1 && errno != EEXIST) {
             async_safe_format_log(ANDROID_LOG_ERROR, "vold", "Failed to mkdir %s %s",
                     targets[i], strerror(errno));
             return false;
@@ -928,20 +929,46 @@ bool VolumeManager::forkAndRemountStorage(int uid, int pid, bool doUnmount,
 
 int VolumeManager::handleAppStorageDirs(int uid, int pid,
         bool doUnmount, const std::vector<std::string>& packageNames) {
+    if (packageNames.empty()) {
+        return 0;
+    }
+    appid_t appId = multiuser_get_app_id(uid);
+    if (appId < AID_APP_START) {
+        LOG(DEBUG) << "Skipping app storage dir remount for non-app/system uid " << uid;
+        return 0;
+    }
+
+    std::vector<std::string> uniquePackages;
+    uniquePackages.reserve(packageNames.size());
+    for (const auto& pkg : packageNames) {
+        if (!pkg.empty() &&
+            std::find(uniquePackages.begin(), uniquePackages.end(), pkg) == uniquePackages.end()) {
+            uniquePackages.push_back(pkg);
+        }
+    }
+    if (uniquePackages.empty()) {
+        return 0;
+    }
+
     // Only run the remount if fuse is mounted for that user.
     userid_t userId = multiuser_get_user_id(uid);
     bool fuseMounted = false;
+    android::vold::EmulatedVolume* mountedEmulatedVol = nullptr;
     for (auto& vol : mInternalEmulatedVolumes) {
         if (vol->getMountUserId() == userId && vol->getState() == VolumeBase::State::kMounted) {
             auto* emulatedVol = static_cast<android::vold::EmulatedVolume*>(vol.get());
             if (emulatedVol) {
                 fuseMounted = emulatedVol->isFuseMounted();
+                mountedEmulatedVol = emulatedVol;
             }
             break;
         }
     }
     if (fuseMounted) {
-        forkAndRemountStorage(uid, pid, doUnmount, packageNames);
+        if (!doUnmount && mountedEmulatedVol != nullptr) {
+            mountedEmulatedVol->setProplessAppDataIsolationActive(true);
+        }
+        forkAndRemountStorage(uid, pid, doUnmount, uniquePackages);
     }
     return 0;
 }
