@@ -42,6 +42,9 @@ class EmulatedVolume : public VolumeBase {
     virtual ~EmulatedVolume();
     std::string getRootPath() const override;
     bool isFuseMounted() const { return mFuseMounted; }
+    void setProplessAppDataIsolationActive(bool active) {
+        mProplessAppDataIsolationActive = active;
+    }
 
   protected:
     status_t doMount() override;
@@ -72,6 +75,9 @@ class EmulatedVolume : public VolumeBase {
 
     /* Whether to use app data isolation is enabled tor this volume */
     bool mAppDataIsolationEnabled;
+
+    /* Whether propless app data isolation has remounted storage dirs for this volume */
+    bool mProplessAppDataIsolationActive;
 
     /* Location of bind mount for another profile that shares storage with us */
     std::string mSharedStorageMountPath = "";
